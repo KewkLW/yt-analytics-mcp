@@ -1,6 +1,10 @@
 # yt-analytics-mcp
 
-MCP server for YouTube channel deep analytics. Extracts transcripts, computes quantitative metrics (WPM, profanity, humor taxonomy, rhetoric fingerprint, title formula), and generates multi-creator comparison dashboards.
+MCP server for YouTube channel deep analytics. Extracts transcripts, computes quantitative metrics (WPM, profanity, humor taxonomy, rhetoric fingerprint, title formula, posting schedule), and generates multi-creator comparison dashboards.
+
+![Dashboard overview](docs/example-dashboard.png)
+
+![Charts detail](docs/example-charts.png)
 
 ## Tools
 
@@ -30,9 +34,9 @@ npm install
   "mcpServers": {
     "yt-analytics": {
       "command": "node",
-      "args": ["F:/tools/yt-analytics-mcp/src/index.js"],
+      "args": ["/path/to/yt-analytics-mcp/src/index.js"],
       "env": {
-        "YT_ANALYTICS_DATA": "F:/tools/yt-analytics-mcp/data"
+        "YT_ANALYTICS_DATA": "/path/to/yt-analytics-mcp/data"
       }
     }
   }
@@ -54,6 +58,7 @@ Returns structured JSON with per-video and aggregate metrics:
 - **Humor taxonomy** (crude, self-deprecating, confrontational, hyperbolic, absurd)
 - **Rhetoric fingerprint** (connector word frequencies: but, so, because, if you, etc.)
 - **Title formula** (CAPS usage, exclamation marks, parentheticals)
+- **Posting schedule** (day-of-week distribution, monthly activity, cadence gaps)
 
 ### Build a comparison dashboard
 
@@ -71,6 +76,7 @@ Generates a self-contained HTML file with:
 - Profanity density bar chart
 - Rhetoric radar chart
 - Video length vs. speech rate bubble chart
+- **Posting schedule** — day-of-week bar chart, monthly activity line chart, cadence stats
 - Title formula badges
 - Opening line pattern breakdown
 - Connector language grid
@@ -86,7 +92,16 @@ Generates a self-contained HTML file with:
 4. yt_compare_creators → build tabbed dashboard from all cached analyses
 ```
 
-The skill layer (`/yt-analytics`) adds Gemini qualitative analysis on top — editing mechanics, humor quotes, video structure timelines, energy modulation — then merges with the MCP's quantitative data.
+The companion `/yt-analytics` skill adds Gemini qualitative analysis on top — editing mechanics, humor quotes, video structure timelines, energy modulation — then merges with the MCP's quantitative data.
+
+### Filtering by date
+
+```
+Analyze @RyanHumiston — last 2 years only, 20 videos
+→ yt_analyze_channel with channel="@RyanHumiston", limit=20, max_age_days=730
+```
+
+The `--max-age-days` flag filters out videos older than N days before analysis.
 
 ## Niche Baselines
 
@@ -119,8 +134,8 @@ yt-analytics-mcp/
 │   └── index.js          # MCP server + HTML generator
 ├── scripts/
 │   └── analyze_channel.py # Transcript extraction + quantitative analysis
+├── docs/                  # Example screenshots
 ├── data/                  # Cached analyses (JSON) + transcripts
-├── templates/             # Custom HTML templates (optional)
 ├── package.json
 └── README.md
 ```
@@ -129,5 +144,3 @@ The MCP server wraps the Python analysis script and adds:
 - Result caching and management
 - Multi-creator comparison HTML generation
 - Structured tool interfaces for Claude Code
-
-The companion `/yt-analytics` skill orchestrates the full pipeline: MCP quantitative analysis → Gemini qualitative pass → merged report.
