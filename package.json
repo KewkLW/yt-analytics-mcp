@@ -1,0 +1,22 @@
+{
+  "name": "yt-analytics-mcp",
+  "version": "1.0.0",
+  "description": "MCP server for YouTube channel deep analytics — transcript extraction, quantitative analysis, and multi-creator comparison dashboards",
+  "type": "module",
+  "main": "src/index.js",
+  "bin": {
+    "yt-analytics-mcp": "src/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "keywords": ["mcp", "youtube", "analytics", "transcripts", "wpm", "creator-analysis", "comparison"],
+  "author": "KewkLW",
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
