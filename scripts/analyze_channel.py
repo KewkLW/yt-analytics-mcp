@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
+from datetime import datetime, timedelta
 from html import unescape
 from pathlib import Path
 
@@ -67,7 +68,23 @@ def run_yt_dlp(args_list):
     return result
 
 
-def get_channel_videos(channel_url, limit=None):
+def fetch_upload_dates(channel_url, count):
+    """Fetch upload dates using yt-dlp --print (fast, no full metadata)."""
+    print(f"Fetching upload dates for up to {count} videos...", file=sys.stderr)
+    args = ["--skip-download", "--print", "%(id)s %(upload_date)s",
+            "--playlist-end", str(count), channel_url + "/videos"]
+    result = run_yt_dlp(args)
+    dates = {}
+    if result.returncode == 0 and result.stdout.strip():
+        for line in result.stdout.strip().split("\n"):
+            parts = line.strip().split(" ", 1)
+            if len(parts) == 2 and parts[1] and parts[1] != "NA":
+                dates[parts[0]] = parts[1]
+    print(f"  got {len(dates)} dates", file=sys.stderr)
+    return dates
+
+
+def get_channel_videos(channel_url, limit=None, max_age_days=None):
     """Fetch video list from channel using yt-dlp flat playlist."""
     args = ["--flat-playlist", "-J", channel_url + "/videos"]
     result = run_yt_dlp(args)
@@ -78,13 +95,42 @@ def get_channel_videos(channel_url, limit=None):
     data = json.loads(result.stdout)
     entries = data.get("entries", [])
 
+    has_dates = any(e.get("upload_date") for e in entries[:5])
+
+    if max_age_days and limit:
+        fetch_count = min(len(entries), limit * 3, 100)
+    else:
+        fetch_count = limit if limit else min(len(entries), 60)
+    if not has_dates and entries:
+        date_map = fetch_upload_dates(channel_url, fetch_count)
+        for e in entries:
+            if e.get("id") in date_map:
+                e["upload_date"] = date_map[e["id"]]
+
+    cutoff = None
+    if max_age_days:
+        cutoff = datetime.now() - timedelta(days=max_age_days)
+        print(f"Filtering videos newer than {cutoff.strftime('%Y-%m-%d')} ({max_age_days} days)", file=sys.stderr)
+
     videos = []
     for e in entries:
+        upload_date_str = e.get("upload_date")
+        upload_date = None
+        if upload_date_str:
+            try:
+                upload_date = datetime.strptime(upload_date_str, "%Y%m%d")
+            except ValueError:
+                pass
+
+        if cutoff and upload_date and upload_date < cutoff:
+            continue
+
         vid = {
             "id": e.get("id"),
             "title": e.get("title", ""),
             "duration": e.get("duration"),
             "url": f"https://www.youtube.com/watch?v={e.get('id')}",
+            "upload_date": upload_date.strftime("%Y-%m-%d") if upload_date else None,
         }
         videos.append(vid)
 
@@ -237,6 +283,57 @@ def analyze_title(title):
     }
 
 
+def compute_posting_schedule(results):
+    """Analyze posting frequency and day-of-week distribution."""
+    dates = []
+    for r in results:
+        d = r.get("upload_date")
+        if d:
+            try:
+                dates.append(datetime.strptime(d, "%Y-%m-%d"))
+            except ValueError:
+                pass
+
+    if len(dates) < 2:
+        return None
+
+    dates.sort()
+
+    day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    day_counts = {d: 0 for d in day_names}
+    for d in dates:
+        day_counts[day_names[d.weekday()]] += 1
+
+    gaps = []
+    for i in range(1, len(dates)):
+        gaps.append((dates[i] - dates[i - 1]).days)
+
+    monthly = Counter()
+    for d in dates:
+        monthly[d.strftime("%Y-%m")] += 1
+
+    months_sorted = sorted(monthly.keys())
+    monthly_data = [{"month": m, "count": monthly[m]} for m in months_sorted]
+
+    span_days = (dates[-1] - dates[0]).days or 1
+    videos_per_week = len(dates) / (span_days / 7.0)
+    videos_per_month = len(dates) / (span_days / 30.0)
+
+    return {
+        "total_videos_with_dates": len(dates),
+        "date_range": {"start": dates[0].strftime("%Y-%m-%d"), "end": dates[-1].strftime("%Y-%m-%d")},
+        "span_days": span_days,
+        "avg_days_between_posts": round(sum(gaps) / len(gaps), 1),
+        "median_days_between_posts": round(sorted(gaps)[len(gaps) // 2], 1),
+        "min_gap_days": min(gaps),
+        "max_gap_days": max(gaps),
+        "videos_per_week": round(videos_per_week, 2),
+        "videos_per_month": round(videos_per_month, 1),
+        "day_of_week": day_counts,
+        "monthly_activity": monthly_data,
+    }
+
+
 def aggregate(results):
     """Compute aggregate stats across all analyzed videos."""
     valid = [r for r in results if r["analysis"]["wpm"] is not None]
@@ -265,6 +362,8 @@ def aggregate(results):
     pct_exclamation = sum(1 for t in title_analyses if t["has_exclamation"]) / max(len(title_analyses), 1) * 100
     pct_parenthetical = sum(1 for t in title_analyses if t["has_parenthetical"]) / max(len(title_analyses), 1) * 100
 
+    posting_schedule = compute_posting_schedule(results)
+
     return {
         "video_count": len(results),
         "analyzed_count": len(valid),
@@ -286,6 +385,7 @@ def aggregate(results):
             "pct_exclamation": round(pct_exclamation),
             "pct_parenthetical": round(pct_parenthetical),
         },
+        "posting_schedule": posting_schedule,
     }
 
 
@@ -296,6 +396,7 @@ def main():
     parser.add_argument("--skip-download", action="store_true", help="Use existing transcript files only")
     parser.add_argument("--work-dir", type=str, default=None, help="Working directory for transcript files")
     parser.add_argument("--sleep", type=float, default=0.5, help="Sleep between downloads (default 0.5s)")
+    parser.add_argument("--max-age-days", type=int, default=None, help="Only include videos from the last N days")
     args = parser.parse_args()
 
     channel_url = args.channel
@@ -308,7 +409,7 @@ def main():
     work_dir.mkdir(parents=True, exist_ok=True)
 
     print(f"Fetching video list from {channel_url}...", file=sys.stderr)
-    videos, channel_name = get_channel_videos(channel_url, args.limit)
+    videos, channel_name = get_channel_videos(channel_url, args.limit, args.max_age_days)
     print(f"Found {len(videos)} videos from '{channel_name}'", file=sys.stderr)
 
     results = []
@@ -356,6 +457,7 @@ def main():
             "id": vid_id,
             "title": title,
             "url": video["url"],
+            "upload_date": video.get("upload_date"),
             "analysis": analysis,
             "title_analysis": title_info,
         })

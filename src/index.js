@@ -499,7 +499,7 @@ function buildComparisonHTML(analyses, dashTitle) {
   .hero-stat { background:rgba(255,255,255,0.04); border:1px solid var(--border); border-radius:8px; padding:14px 16px; }
   .hero-stat .hs-label { font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:0.5px; }
   .hero-stat .hs-value { font-size:24px; font-weight:600; color:var(--text); }
-  .tab-bar { position:sticky; top:0; z-index:100; background:var(--bg); border-bottom:1px solid var(--border); padding:0 20px; display:flex; overflow-x:auto; scrollbar-width:thin; scrollbar-color:var(--bg3) transparent; -webkit-overflow-scrolling:touch; }
+  .tab-bar { position:sticky; top:0; z-index:100; background:var(--bg); border-bottom:1px solid var(--border); padding:0 20px; display:flex; overflow-x:auto; scrollbar-width:thin; scrollbar-color:var(--bg3) transparent; -webkit-overflow-scrolling:touch; max-width:1280px; margin:0 auto; }
   .tab-bar::-webkit-scrollbar { height:4px; }
   .tab-bar::-webkit-scrollbar-track { background:transparent; }
   .tab-bar::-webkit-scrollbar-thumb { background:var(--bg3); border-radius:2px; }
@@ -680,6 +680,28 @@ function buildCreatorHTML(c) {
         <div class="phrase-grid">\${phraseHTML}</div>
       </div>
     </div>
+    \${c.postingSchedule ? \`
+    <div class="section"><h2>Posting Schedule</h2>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:24px;">
+        <div class="chart-card"><h3>Day-of-Week Distribution</h3>
+          <div style="position:relative;width:100%;height:250px;"><canvas id="dow-\${c.id}"></canvas></div>
+        </div>
+        <div class="chart-card"><h3>Monthly Activity</h3>
+          <div style="position:relative;width:100%;height:250px;"><canvas id="monthly-\${c.id}"></canvas></div>
+        </div>
+      </div>
+      <div class="chart-card" style="margin-top:24px;"><h3>Cadence Stats</h3>
+        <div style="display:flex;flex-wrap:wrap;gap:16px;">
+          <div class="kpi" style="flex:1;min-width:140px;"><div class="label">Videos / Week</div><div class="value" style="color:\${c.color};">\${c.postingSchedule.videosPerWeek}</div></div>
+          <div class="kpi" style="flex:1;min-width:140px;"><div class="label">Videos / Month</div><div class="value" style="color:\${c.color};">\${c.postingSchedule.videosPerMonth}</div></div>
+          <div class="kpi" style="flex:1;min-width:140px;"><div class="label">Avg Gap</div><div class="value">\${c.postingSchedule.avgGap}<span style="font-size:14px;color:var(--text3);"> days</span></div></div>
+          <div class="kpi" style="flex:1;min-width:140px;"><div class="label">Median Gap</div><div class="value">\${c.postingSchedule.medianGap}<span style="font-size:14px;color:var(--text3);"> days</span></div></div>
+          <div class="kpi" style="flex:1;min-width:140px;"><div class="label">Shortest Gap</div><div class="value" style="color:var(--green);">\${c.postingSchedule.minGap}<span style="font-size:14px;color:var(--text3);"> days</span></div></div>
+          <div class="kpi" style="flex:1;min-width:140px;"><div class="label">Longest Gap</div><div class="value" style="color:var(--orange);">\${c.postingSchedule.maxGap}<span style="font-size:14px;color:var(--text3);"> days</span></div></div>
+        </div>
+        <div style="font-size:12px;color:var(--text3);margin-top:12px;">Date range: \${c.postingSchedule.dateRange}</div>
+      </div>
+    </div>\` : ''}
     <div class="section"><h2>Per-Video Breakdown</h2>
       <div class="chart-card" style="overflow-x:auto;">
         <table class="data-table">
@@ -742,6 +764,13 @@ function renderCharts(id) {
     const totalW=c.videoData.reduce((s,v)=>s+v.wpm,0);const avgW=totalW/c.videoData.length;
     const bd=c.videoData.map((v,i)=>{const el=c.lenRange[0]+(c.lenRange[1]-c.lenRange[0])*(i/Math.max(1,c.videoData.length-1));return{x:el,y:v.wpm,r:Math.max(4,Math.min(14,(v.wpm/avgW)*7))};});
     activeCharts.push(new Chart(scatterCtx,{type:'bubble',data:{datasets:[{label:'Videos',data:bd,backgroundColor:c.color+'55',borderColor:c.color,borderWidth:1.5}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{title:{display:true,text:'Video length (min)',color:textColor,font:{size:12}},min:Math.max(0,Math.floor(c.lenRange[0])-2),max:Math.ceil(c.lenRange[1])+3,ticks:{color:textColor},grid:{color:gridColor}},y:{title:{display:true,text:'Words per minute',color:textColor,font:{size:12}},min:Math.floor(Math.min(...c.videoData.map(v=>v.wpm)))-15,max:Math.ceil(Math.max(...c.videoData.map(v=>v.wpm)))+15,ticks:{color:textColor},grid:{color:gridColor}}}}}));
+  }
+
+  if (c.postingSchedule) {
+    const dowCtx=document.getElementById('dow-'+id);
+    if(dowCtx){const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];const dd=days.map(d=>c.postingSchedule.dayOfWeek[d]||0);activeCharts.push(new Chart(dowCtx,{type:'bar',data:{labels:days,datasets:[{data:dd,backgroundColor:days.map((_,i)=>c.color+(i<5?'CC':'66')),borderColor:c.color,borderWidth:1,borderRadius:4}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{color:textColor,stepSize:1},grid:{color:gridColor}},x:{ticks:{color:textColor},grid:{display:false}}}}}));}
+    const mCtx=document.getElementById('monthly-'+id);
+    if(mCtx&&c.postingSchedule.monthlyActivity){const ms=c.postingSchedule.monthlyActivity.map(m=>m.month);const cs=c.postingSchedule.monthlyActivity.map(m=>m.count);activeCharts.push(new Chart(mCtx,{type:'line',data:{labels:ms,datasets:[{data:cs,borderColor:c.color,backgroundColor:c.color+'22',fill:true,tension:0.3,pointRadius:4,pointBackgroundColor:c.color}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{color:textColor,stepSize:1},grid:{color:gridColor}},x:{ticks:{color:textColor,maxRotation:45},grid:{display:false}}}}}));}
   }
 }
 
